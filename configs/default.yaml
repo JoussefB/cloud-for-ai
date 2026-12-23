@@ -35,3 +35,7 @@ model:
   minimum_recall: 0.60
 
 threshold: 0.15
+
+logboek:
+  # Eén regel JSON per voorspelling. Op Render verdwijnt dit bestand bij elke deploy.
+  pad: logs/voorspellingen.jsonl

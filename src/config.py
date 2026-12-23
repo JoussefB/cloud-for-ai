@@ -12,6 +12,7 @@ def laad_config(pad: str | Path = PROJECT / "configs" / "default.yaml") -> dict:
     cfg = yaml.safe_load(Path(pad).read_text(encoding="utf-8"))
     cfg["data"]["pad"] = PROJECT / cfg["data"]["pad"]
     cfg["model"]["pad"] = PROJECT / cfg["model"]["pad"]
+    cfg["logboek"]["pad"] = PROJECT / cfg["logboek"]["pad"]
     return cfg
 
 

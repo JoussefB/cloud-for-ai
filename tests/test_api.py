@@ -7,16 +7,36 @@ Test of:
 4. Fysische grenzen (negatieve slijtage, extreme temperaturen) netjes afgevangen worden.
 """
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
-from src.app import app
+from src.app import app, laad_model_en_config
 
 
 @pytest.fixture(scope="module")
-def client():
+def client(tmp_path_factory):
     with TestClient(app) as test_client:
+        # Tests schrijven naar een tijdelijk logboek, niet naar het echte.
+        _, cfg = laad_model_en_config()
+        cfg["logboek"]["pad"] = tmp_path_factory.mktemp("logs") / "voorspellingen.jsonl"
         yield test_client
+
+
+@pytest.fixture
+def logboek(client):
+    """Een leeg logboek, en een functie om de regels eruit te lezen."""
+    _, cfg = laad_model_en_config()
+    pad = cfg["logboek"]["pad"]
+    pad.unlink(missing_ok=True)
+
+    def lees() -> list[dict]:
+        if not pad.exists():
+            return []
+        return [json.loads(regel) for regel in pad.read_text(encoding="utf-8").splitlines()]
+
+    return lees
 
 
 def test_root_endpoint(client):
@@ -169,3 +189,50 @@ def test_batch_prediction(client):
     data = response.json()
     assert data["count"] == 2
     assert len(data["predictions"]) == 2
+
+
+PAYLOAD = {
+    "Type": "L",
+    "Air temperature [K]": 298.1,
+    "Process temperature [K]": 308.6,
+    "Rotational speed [rpm]": 1551,
+    "Torque [Nm]": 42.8,
+    "Tool wear [min]": 0,
+}
+
+
+def test_voorspelling_komt_in_het_logboek(client, logboek, cfg):
+    """Elke voorspelling logt de input, de voorspelling, de latency en de modelversie."""
+    antwoord = client.post("/predict", json=PAYLOAD).json()
+
+    regels = logboek()
+    assert len(regels) == 1
+    assert regels[0]["input"] == PAYLOAD
+    assert regels[0]["kans"] == antwoord["failure_probability"]
+    assert regels[0]["alarm"] == antwoord["alarm"]
+    assert regels[0]["latency_ms"] > 0
+    assert regels[0]["modelversie"] == cfg["model"]["versie"]
+
+
+def test_batch_logt_een_regel_per_machine(client, logboek):
+    client.post("/predict/batch", json=[PAYLOAD, PAYLOAD, PAYLOAD])
+
+    regels = logboek()
+    assert len(regels) == 3
+    assert all(regel["batch_grootte"] == 3 for regel in regels)
+
+
+def test_geweigerde_invoer_komt_niet_in_het_logboek(client, logboek):
+    """Een 422 bereikt het model nooit, dus er is geen voorspelling om te loggen."""
+    client.post("/predict", json={**PAYLOAD, "Type": "Z"})
+    assert logboek() == []
+
+
+def test_kapot_logboek_houdt_de_voorspelling_niet_tegen(client, tmp_path, monkeypatch):
+    """Kan het logboek niet geschreven worden, dan krijgt de klant toch zijn antwoord."""
+    _, cfg = laad_model_en_config()
+    bestand = tmp_path / "geen_map"
+    bestand.write_text("ik ben een bestand")
+    monkeypatch.setitem(cfg["logboek"], "pad", bestand / "voorspellingen.jsonl")
+
+    assert client.post("/predict", json=PAYLOAD).status_code == 200

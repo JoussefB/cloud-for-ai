@@ -5,6 +5,7 @@ uvicorn src.app:app --host 0.0.0.0 --port 7860 --reload
 """
 
 from contextlib import asynccontextmanager
+from time import perf_counter
 from typing import Annotated, Any, Literal
 
 import pandas as pd
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.config import alle_features, laad_config
+from src.logboek import log_voorspellingen
 from src.predict import laad_model
 
 # Globale context voor het model en configuratie
@@ -233,6 +235,23 @@ def bereken_predictie(prob: float, threshold: float, model_version: str) -> Pred
     )
 
 
+def maak_logregel(
+    invoer: MachineSensorData,
+    resultaat: PredictionResult,
+    latency_ms: float,
+    batch_grootte: int = 1,
+) -> dict[str, Any]:
+    """Wat we per voorspelling bijhouden: input, voorspelling, latency en modelversie."""
+    return {
+        "input": invoer.model_dump(by_alias=True),
+        "kans": resultaat.failure_probability,
+        "alarm": resultaat.alarm,
+        "latency_ms": round(latency_ms, 2),
+        "batch_grootte": batch_grootte,
+        "modelversie": resultaat.model_version,
+    }
+
+
 # ==========================================
 # API Endpoints
 # ==========================================
@@ -277,12 +296,16 @@ def predict(sensor_data: MachineSensorData):
     Accepteert zowel 'Air temperature [K]' als 'air_temperature_k'.
     Geeft faalkans, alarm en een concreet actieadvies terug.
     """
+    start = perf_counter()
     pipeline, c = laad_model_en_config()
     df = converteer_naar_dataframe(sensor_data)
     threshold = c.get("threshold", 0.15)
     prob = float(pipeline.predict_proba(df)[:, 1][0])
 
-    return bereken_predictie(prob, threshold, c["model"]["versie"])
+    resultaat = bereken_predictie(prob, threshold, c["model"]["versie"])
+    latency_ms = (perf_counter() - start) * 1000
+    log_voorspellingen(c["logboek"]["pad"], [maak_logregel(sensor_data, resultaat, latency_ms)])
+    return resultaat
 
 
 @app.post(
@@ -293,6 +316,7 @@ def predict(sensor_data: MachineSensorData):
 )
 def predict_batch(batch: list[MachineSensorData]):
     """Voorspel faalrisico voor een batch van meerdere machines tegelijk."""
+    start = perf_counter()
     pipeline, c = laad_model_en_config()
 
     if not batch:
@@ -321,6 +345,16 @@ def predict_batch(batch: list[MachineSensorData]):
     versie = c["model"]["versie"]
     results = [bereken_predictie(float(p), threshold, versie) for p in probs]
     alarms = sum(1 for r in results if r.alarm)
+
+    # De latency geldt voor de hele batch, daarom staat de grootte ernaast in het logboek.
+    latency_ms = (perf_counter() - start) * 1000
+    log_voorspellingen(
+        c["logboek"]["pad"],
+        [
+            maak_logregel(item, r, latency_ms, len(batch))
+            for item, r in zip(batch, results, strict=True)
+        ],
+    )
 
     return BatchPredictionResult(
         count=len(results),

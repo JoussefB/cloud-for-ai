@@ -72,6 +72,20 @@ Open daarna <http://localhost:8000/docs> om een voorspelling te proberen, of
 
 ---
 
+## Logboek
+
+De API logt elke voorspelling als één regel JSON: de input, de kans, het alarm, de latency in
+milliseconden en de modelversie. Een regel gaat naar twee plaatsen:
+
+- **de console**, te lezen met `docker logs` of op Render onder Logs
+- **`logs/voorspellingen.jsonl`**, om later metrieken en drift uit te berekenen
+
+Het bestand staat niet in git en verdwijnt op Render bij elke deploy. Een geweigerd verzoek (422)
+staat er niet in, want het model heeft het nooit gezien. Bij `/predict/batch` geldt de latency voor
+de hele batch. Daarom staat `batch_grootte` ernaast.
+
+---
+
 ## Projectstructuur
 
 Conform de indeling uit les 5:
@@ -91,6 +105,7 @@ src/
   data.py                      data laden en lazy schema-validatie
   train.py                     modellen trainen, vergelijken op Recall en wegschrijven
   app.py                       FastAPI-endpoints, invoervalidatie en foutmeldingen
+  logboek.py                   elke voorspelling loggen naar console en bestand
   predict.py                   opgeslagen model laden en batches evalueren
   download_data.py             dataset downloaden van het officiële UCI Machine Learning Repository
   generate_report.py           grafieken en het 2-pagina's PDF-rapport bouwen (ReportLab)
