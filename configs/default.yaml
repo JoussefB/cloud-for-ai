@@ -26,6 +26,9 @@ split:
 
 model:
   pad: models/model.joblib
+  # Verhoog dit nummer telkens als je een nieuw model traint dat je wil uitrollen.
+  # De API geeft het mee bij elke voorspelling, zodat je weet welk model ze maakte.
+  versie: "1.0.0"
   max_iter: 1000
   # Recall is onze primaire metriek. Een model dat slechter doet dan dit
   # op recall mag niet naar productie.

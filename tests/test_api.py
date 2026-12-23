@@ -37,6 +37,25 @@ def test_health_endpoint(client):
     assert data["model_loaded"] is True
 
 
+def test_modelversie_staat_in_elk_antwoord(client, cfg):
+    """Health, predict en batch geven de modelversie uit de config terug."""
+    payload = {
+        "Type": "L",
+        "Air temperature [K]": 298.1,
+        "Process temperature [K]": 308.6,
+        "Rotational speed [rpm]": 1551,
+        "Torque [Nm]": 42.8,
+        "Tool wear [min]": 0,
+    }
+    verwacht = cfg["model"]["versie"]
+
+    assert client.get("/health").json()["model_version"] == verwacht
+    assert client.post("/predict", json=payload).json()["model_version"] == verwacht
+
+    batch = client.post("/predict/batch", json=[payload, payload]).json()
+    assert [p["model_version"] for p in batch["predictions"]] == [verwacht, verwacht]
+
+
 def test_predict_normale_machine(client):
     """Een machine met normale parameters mag geen alarm triggeren."""
     payload = {

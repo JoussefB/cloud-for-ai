@@ -1,0 +1,11 @@
+# Alleen wat de API nodig heeft om te draaien. Dit gaat mee in het Docker-image.
+# De versies staan vast: het model moet geladen worden met dezelfde scikit-learn
+# als waarmee het getraind is.
+fastapi==0.165.0
+uvicorn==0.54.0
+pandas==3.1.1
+numpy==2.4.6
+scikit-learn==1.9.1
+joblib==1.6.0
+pandera==0.35.0
+pyyaml==6.0.3

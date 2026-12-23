@@ -154,6 +154,9 @@ class PredictionResult(BaseModel):
         description="Categorische storingsstatus van de machine."
     )
     action: str = Field(description="Aanbevolen actie voor de onderhoudstechnicus.")
+    model_version: str = Field(
+        description="Versie van het model dat deze voorspelling maakte.", examples=["1.0.0"]
+    )
 
 
 class BatchPredictionResult(BaseModel):
@@ -213,8 +216,8 @@ def converteer_naar_dataframe(data: MachineSensorData) -> pd.DataFrame:
     return df[features]
 
 
-def bereken_predictie(prob: float, threshold: float = 0.15) -> PredictionResult:
-    """Bouwt het gestructureerde resultaat op basis van de kans en de drempelwaarde."""
+def bereken_predictie(prob: float, threshold: float, model_version: str) -> PredictionResult:
+    """Bouwt het gestructureerde resultaat op basis van kans, drempelwaarde en modelversie."""
     alarm = bool(prob >= threshold)
     return PredictionResult(
         failure_probability=round(float(prob), 4),
@@ -226,6 +229,7 @@ def bereken_predictie(prob: float, threshold: float = 0.15) -> PredictionResult:
             if alarm
             else "Geen actie vereist: machine functioneert binnen veilige operationele grenzen."
         ),
+        model_version=model_version,
     )
 
 
@@ -256,6 +260,7 @@ def health():
     return {
         "status": "healthy",
         "model_loaded": pipeline is not None,
+        "model_version": c["model"]["versie"],
         "threshold": c.get("threshold", 0.15),
     }
 
@@ -277,7 +282,7 @@ def predict(sensor_data: MachineSensorData):
     threshold = c.get("threshold", 0.15)
     prob = float(pipeline.predict_proba(df)[:, 1][0])
 
-    return bereken_predictie(prob, threshold)
+    return bereken_predictie(prob, threshold, c["model"]["versie"])
 
 
 @app.post(
@@ -313,7 +318,8 @@ def predict_batch(batch: list[MachineSensorData]):
     df_batch = pd.DataFrame(rows)[alle_features(c)]
     probs = pipeline.predict_proba(df_batch)[:, 1]
 
-    results = [bereken_predictie(float(p), threshold) for p in probs]
+    versie = c["model"]["versie"]
+    results = [bereken_predictie(float(p), threshold, versie) for p in probs]
     alarms = sum(1 for r in results if r.alarm)
 
     return BatchPredictionResult(

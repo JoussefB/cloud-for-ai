@@ -41,6 +41,37 @@ Draai alle commando's **vanuit de projectmap**, niet vanuit `src/`.
 
 ---
 
+## Draaien met Docker
+
+Het image bevat de API, haar packages en het model. Wie het image heeft, heeft enkel Docker nodig.
+Om het zelf te bouwen, train je eerst het model met de omgeving uit Snel starten.
+
+```bash
+# 1. Model trainen: het zit niet in git, maar moet wel mee in het image
+python -m src.train
+
+# 2. Image bouwen (linux/amd64 is wat Render verwacht)
+docker build --platform linux/amd64 -t predictive-maintenance-api:1.0.0 .
+
+# 3. Container starten op poort 8000
+docker run --rm -p 8000:8000 predictive-maintenance-api:1.0.0
+```
+
+Open daarna <http://localhost:8000/docs> om een voorspelling te proberen, of
+<http://localhost:8000/health> om te zien of het model geladen is. Stoppen doe je met Ctrl+C.
+
+**Keuzes**
+
+- **Model in het image.** Eén image bevat code én model, dus ze passen altijd bij elkaar.
+  Terugrollen is een vorig image starten. Het nadeel: een nieuw model vraagt een nieuwe build.
+- **`requirements-api.txt`** bevat enkel wat de API nodig heeft, met vaste versies. Tools als
+  pytest en ruff zitten niet in het image. `requirements.txt` gebruikt hetzelfde bestand, zodat
+  trainen en voorspellen met dezelfde scikit-learn gebeuren.
+- **Geen secrets in het image.** `.env` staat in `.dockerignore`. Een secret geef je mee bij het
+  starten, met `docker run -e NAAM=waarde`.
+
+---
+
 ## Projectstructuur
 
 Conform de indeling uit les 5:
@@ -49,12 +80,17 @@ Conform de indeling uit les 5:
 configs/
   default.yaml                 paden, features, doel, seed, drempelwaarde (0.15), minimum recall
 ruff.toml                      linter- en formatterregels
+Dockerfile                     recept voor het image van de API
+.dockerignore                  wat niet mee mag in het image
+requirements-api.txt           packages voor de API, met vaste versies
+requirements.txt               alles om te ontwikkelen (bevat ook requirements-api.txt)
 src/
   __init__.py                  pakketdefinitie
   config.py                    inlezen en valideren van de YAML-config
   schema.py                    Pandera-schema: types, ID-uniciteit, categorieën en fysieke grenzen
   data.py                      data laden en lazy schema-validatie
   train.py                     modellen trainen, vergelijken op Recall en wegschrijven
+  app.py                       FastAPI-endpoints, invoervalidatie en foutmeldingen
   predict.py                   opgeslagen model laden en batches evalueren
   download_data.py             dataset downloaden van het officiële UCI Machine Learning Repository
   generate_report.py           grafieken en het 2-pagina's PDF-rapport bouwen (ReportLab)

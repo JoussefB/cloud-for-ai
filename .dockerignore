@@ -1,0 +1,12 @@
+# Wat hier staat, stuurt Docker niet mee bij het bouwen.
+# models/ staat hier bewust NIET: zonder model start de API niet.
+.git/
+.venv/
+.env
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+data/
+notebooks/
+tests/
+*.pdf
