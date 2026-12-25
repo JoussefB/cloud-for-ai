@@ -1,0 +1,85 @@
+name: CI/CD
+
+# Bij elke push naar main, en bij elke pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# De workflow mag de code enkel lezen.
+permissions:
+  contents: read
+
+env:
+  IMAGE: predictive-maintenance-api
+
+jobs:
+  test-en-bouw:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v7
+
+      - name: Python installeren
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Packages installeren
+        run: pip install -r requirements.txt
+
+      - name: Stijl controleren
+        run: |
+          ruff check .
+          ruff format --check .
+
+      # Het model zit niet in git, dus de workflow maakt het zelf.
+      # Is de recall te laag, dan stopt dit script met een fout.
+      - name: Model trainen
+        run: python -m src.train
+
+      - name: Tests draaien
+        run: python -m pytest
+
+      - name: Image bouwen
+        run: docker build --platform linux/amd64 -t "$IMAGE:${{ github.sha }}" .
+
+      # Start de container echt op: zo merken we ook fouten die enkel in het image zitten.
+      - name: Container uitproberen
+        run: |
+          docker run -d --name api -p 8000:8000 "$IMAGE:${{ github.sha }}"
+          curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-all-errors \
+            http://localhost:8000/health || { docker logs api; exit 1; }
+
+      # Enkel vanaf main, en pas als alles hierboven geslaagd is.
+      # De tag is de commit-hash: zo weet je altijd welke code er draait.
+      - name: Image naar Docker Hub pushen
+        if: github.event_name == 'push' && vars.DOCKERHUB_USERNAME != ''
+        env:
+          GEBRUIKER: ${{ vars.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login --username "$GEBRUIKER" --password-stdin
+          for tag in "${{ github.sha }}" latest; do
+            docker tag "$IMAGE:${{ github.sha }}" "$GEBRUIKER/$IMAGE:$tag"
+            docker push "$GEBRUIKER/$IMAGE:$tag"
+          done
+
+  # `needs` is de poort: faalt test-en-bouw, dan start deze job niet en blijft de oude versie live.
+  deploy:
+    needs: test-en-bouw
+    if: github.event_name == 'push' && vars.DOCKERHUB_USERNAME != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Render de nieuwe versie laten ophalen
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          GEBRUIKER: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK_URL is nog niet ingesteld, er is niets gedeployd."
+            exit 0
+          fi
+          curl --fail --silent --show-error --output /dev/null --request POST \
+            "$HOOK&imgURL=docker.io%2F$GEBRUIKER%2F$IMAGE%3A${{ github.sha }}"
