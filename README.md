@@ -22,15 +22,15 @@ pip install -r requirements.txt
 # 3. Dataset downloaden (indien nog niet aanwezig)
 python -m src.download_data
 
-# 4. Tests draaien (12 tests voor Pandera-schema, invarianten en pijplijn)
-pytest                          # 12 passed
+# 4. Model trainen (vergelijkt baseline vs challenger, slaat het beste model op)
+python -m src.train
 
-# 5. Stijl- en codekwaliteitscontroles
+# 5. Tests draaien (schema, model en API; de API-tests hebben het model van stap 4 nodig)
+pytest
+
+# 6. Stijl- en codekwaliteitscontroles
 ruff check .
 ruff format --check .
-
-# 6. Model trainen (vergelijkt baseline vs challenger, slaat het beste model op)
-python -m src.train
 
 # 7. Voorspellen op data (berekent storingskansen met lage drempelwaarde 0.15)
 python -m src.predict data/ai4i2020.csv
@@ -86,11 +86,60 @@ de hele batch. Daarom staat `batch_grootte` ernaast.
 
 ---
 
+## Monitoring
+
+Drie scripts, die je vanuit de projectmap draait. De API moet daarvoor ergens draaien, lokaal of op
+Render.
+
+```bash
+# 1. Vul het logboek met 200 machines uit de testset, en meet de wachttijd van buitenaf
+python -m src.stuur_requests http://localhost:8000
+
+# 2. Service- en modelmetrieken uit het logboek
+python -m src.metrieken logboek.txt
+
+# 3. Vergelijk de laatste 200 voorspellingen met de trainingsdata
+python -m src.drift logboek.txt
+```
+
+`logboek.txt` is een kopie van de logs: `docker logs <container> > logboek.txt`, of de Logs van
+Render. Draait de API zonder Docker, laat het pad dan weg. De scripts lezen dan
+`logs/voorspellingen.jsonl`.
+
+De driftdetector berekent per feature de PSI, met tien klassen op de kwantielen van de
+trainingsdata. Boven 0.25 slaat hij alarm en stopt hij met exitcode 1. Zien hoe dat eruitziet?
+Voeg `--verschoven` toe aan stap 1: dan simuleren we een hardere staalsoort, met 25% meer koppel en
+een 10% tragere spindel.
+
+---
+
+## CI/CD
+
+Bij elke push naar `main` draait `.github/workflows/ci.yml`:
+
+1. **test-en-bouw**: stijl controleren, model trainen, tests draaien, image bouwen en de container
+   uitproberen. Slaagt alles, dan gaat het image naar Docker Hub, met de commit-hash als tag.
+2. **deploy**: vraagt Render om precies dat image live te zetten. Deze job start enkel als de
+   eerste groen is. Faalt er iets, dan blijft de oude versie draaien.
+
+Instellen in GitHub, onder Settings > Secrets and variables > Actions:
+
+| Naam | Soort | Wat |
+|---|---|---|
+| `DOCKERHUB_USERNAME` | variable | je gebruikersnaam op Docker Hub |
+| `DOCKERHUB_TOKEN` | secret | een access token van Docker Hub (Read & Write) |
+| `RENDER_DEPLOY_HOOK_URL` | secret | de deploy hook van je dienst op Render |
+
+Zolang `DOCKERHUB_USERNAME` ontbreekt, test en bouwt de workflow wel, maar pusht en deployt hij niet.
+
+---
+
 ## Projectstructuur
 
 Conform de indeling uit les 5:
 
 ```
+.github/workflows/ci.yml       testen, image bouwen en deployen na elke push
 configs/
   default.yaml                 paden, features, doel, seed, drempelwaarde (0.15), minimum recall
 ruff.toml                      linter- en formatterregels
@@ -106,11 +155,16 @@ src/
   train.py                     modellen trainen, vergelijken op Recall en wegschrijven
   app.py                       FastAPI-endpoints, invoervalidatie en foutmeldingen
   logboek.py                   elke voorspelling loggen naar console en bestand
+  drift.py                     PSI per feature: logboek vergelijken met de trainingsdata
+  metrieken.py                 service- en modelmetrieken uit het logboek
+  stuur_requests.py            machines naar de API sturen, gewoon of verschoven
   predict.py                   opgeslagen model laden en batches evalueren
   download_data.py             dataset downloaden van het officiële UCI Machine Learning Repository
   generate_report.py           grafieken en het 2-pagina's PDF-rapport bouwen (ReportLab)
 tests/
   conftest.py                  herberekende pytest fixtures (data en getrainde pijplijn)
+  test_api.py                  endpoints, inputvalidatie en logging
+  test_monitoring.py           driftdetector en metrieken
   test_data.py                 schema-tests (weigering bij foute types, hernoemde kolommen, extreme eenheden)
   test_model.py                ML-tests (uitvoervorm, kansinvarianten [0, 1], persistentie, ondergrens)
 notebooks/

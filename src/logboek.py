@@ -29,3 +29,20 @@ def log_voorspellingen(pad: Path, regels: list[dict]) -> None:
         except OSError as fout:
             # Een volle of alleen-lezen schijf mag de voorspelling zelf niet doen mislukken.
             print(f"Logboek niet weggeschreven: {fout}", flush=True)
+
+
+def lees_logboek(pad: Path) -> list[dict]:
+    """Lees de voorspellingen uit een logboek.
+
+    Werkt ook op regels die je uit de Logs van Render haalt: alles vóór de eerste accolade en alle
+    regels zonder voorspelling, zoals die van uvicorn, slaan we over.
+    """
+    voorspellingen = []
+    for regel in Path(pad).read_text(encoding="utf-8-sig").splitlines():
+        try:
+            gegevens = json.loads(regel[regel.index("{") :])
+        except ValueError:
+            continue
+        if "kans" in gegevens:
+            voorspellingen.append(gegevens)
+    return voorspellingen

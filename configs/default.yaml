@@ -39,3 +39,11 @@ threshold: 0.15
 logboek:
   # Eén regel JSON per voorspelling. Op Render verdwijnt dit bestand bij elke deploy.
   pad: logs/voorspellingen.jsonl
+
+drift:
+  # De laatste zoveel voorspellingen vergelijken met de trainingsdata.
+  venster: 200
+  # Numerieke features verdelen we in zoveel klassen, op de kwantielen van de trainingsdata.
+  klassen: 10
+  # Vanaf deze PSI slaan we alarm.
+  drempel: 0.25
