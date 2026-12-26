@@ -131,7 +131,7 @@ class MachineSensorData(BaseModel):
         int,
         Field(
             alias="Tool wear [min]",
-            ge=-100,
+            ge=0,
             le=400,
             description="Cumulatieve snijtijd van het gereedschap in minuten (0 - 400 min).",
             examples=[0],
